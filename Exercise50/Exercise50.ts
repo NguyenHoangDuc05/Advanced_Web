@@ -28,13 +28,13 @@ export class Exercise50 implements OnInit {
   viewMode: 'list' | 'add' | 'edit' | 'details' = 'list';
   apiUrl = 'http://localhost:3000/books50';
 
-  // ✅ Thông báo toast
+ 
   message: string = '';
   messageType: 'success' | 'error' = 'success';
 
   constructor(
     private http: HttpClient,
-    private cdr: ChangeDetectorRef  // ✅ Inject ChangeDetectorRef
+    private cdr: ChangeDetectorRef  
   ) {}
 
   ngOnInit(): void {
