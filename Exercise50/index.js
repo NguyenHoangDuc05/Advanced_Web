@@ -1,195 +1,141 @@
-const express = require('express');
-const fileUpload = require('express-fileupload');
-const fs = require('fs');
-const path = require('path');
-const app = express();
-const port = 9999;
-const morgan = require('morgan');
-const cors = require('cors');
-const bodyParser = require('body-parser');
+const express = require("express")
+const cors = require("cors")
+const morgan = require("morgan")
+const bodyParser = require("body-parser")
+const path = require("path")
 
-const DATA_DIR = path.join(__dirname, 'data');
-const BOOKS_PATH = path.join(DATA_DIR, 'books.json');
-const UPLOAD_DIR = path.join(__dirname, 'upload');
+const app = express()
+const port = 3000
 
-const ensureDataFile = () => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(BOOKS_PATH)) {
-    const seed = [
-      {
-        id: 1,
-        title: 'Giáo trình Toán học cơ bản',
-        price: 320000,
-        description: 'Nội dung của cuốn: Toán học gồm có 10 phần...',
-        coverImage: 'THCB.jpg',
-        updatedAt: '2014-10-25T00:00:00.000Z',
-        quantity: 120,
-        categoryId: 7,
-        publisherId: 1,
-        createdAt: '2014-10-25T00:00:00.000Z'
-      }
-    ];
-    fs.writeFileSync(BOOKS_PATH, JSON.stringify(seed, null, 2));
-  }
-  if (!fs.existsSync(UPLOAD_DIR)) {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  }
-};
 
-ensureDataFile();
+app.use(morgan("combined"))
+app.use(cors())
+app.use(bodyParser.json())
+app.use("/static", express.static(path.join(__dirname, "public")))
 
-const readBooks = () => {
-  const raw = fs.readFileSync(BOOKS_PATH, 'utf8');
-  try {
-    return JSON.parse(raw);
-  } catch (err) {
-    return [];
-  }
-};
+// ============ Default ============
+app.get("/", (req, res) => {
+    res.send("Hello bạn")
+})
 
-const writeBooks = (books) => {
-  fs.writeFileSync(BOOKS_PATH, JSON.stringify(books, null, 2));
-};
+// ============ /books ============
+let database = [
+    { "BookId": "b1", "BookName": "Kỹ thuật lập trình cơ bản", "Price": 70, "Image": "/images/b1.png" },
+    { "BookId": "b2", "BookName": "Kỹ thuật lập trình nâng cao", "Price": 100, "Image": "/images/b2.png" },
+    { "BookId": "b3", "BookName": "Máy học cơ bản", "Price": 200, "Image": "/images/b3.png" },
+    { "BookId": "b4", "BookName": "Máy học nâng cao", "Price": 300, "Image": "/images/b4.png" },
+    { "BookId": "b5", "BookName": "Lập trình Robot cơ bản", "Price": 250, "Image": "/images/b5.png" }
+]
 
-const toNumber = (value, fallback = 0) => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : fallback;
-};
+app.get("/books", (req, res) => {
+    res.send(database)
+})
+app.get("/books/:id", (req, res) => {
+    const id = req.params["id"]   
+    const p = database.find(x => x.BookId == id)
+    if (!p) return res.status(404).json({ message: "Không tìm thấy" })
+    res.send(p)
+})
+app.post("/books", (req, res) => {
+    database.push(req.body)
+    res.send(database)
+})
+app.put("/books", (req, res) => {
+    const book = database.find(x => x.BookId == req.body.BookId)  
+    if (book != null) {
+        book.BookName = req.body.BookName
+        book.Price = req.body.Price
+        book.Image = req.body.Image
+    }
+    res.send(database)
+})
+app.delete("/books/:id", (req, res) => {
+    const id = req.params["id"]   
+    database = database.filter(x => x.BookId !== id)
+    res.send(database)
+})
 
-const normalizeBookPayload = (payload, existing = null) => {
-  const now = new Date().toISOString();
-  const base = existing || {
-    createdAt: now,
-  };
-
-  return {
-    ...base,
-    title: payload.title?.trim() || base.title || '',
-    price: toNumber(payload.price, base.price || 0),
-    description: payload.description?.trim() || base.description || '',
-    coverImage: payload.coverImage || base.coverImage || '',
-    updatedAt: now,
-    quantity: toNumber(payload.quantity, base.quantity || 0),
-    categoryId: toNumber(payload.categoryId, base.categoryId || 0),
-    publisherId: toNumber(payload.publisherId, base.publisherId || 0)
-  };
-};
-
-const saveUpload = (imageFile) => {
-  const safeName = `${Date.now()}_${imageFile.name}`.replace(/\s+/g, '_');
-  const targetPath = path.join(UPLOAD_DIR, safeName);
-  imageFile.mv(targetPath);
-  return safeName;
-};
-
-app.use(morgan('combined'));
-app.use(cors());
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
-app.use(
-  fileUpload({
-    limits: {
-      fileSize: 10000000,
-    },
-    abortOnLimit: true,
-  })
-);
-
-app.use(express.static('public'));
-
-app.get('/', (req, res) => {
-  res.sendFile(__dirname + '/public/index.html');
-});
-
-app.get('/image/:id', (req, res) => {
-  const id = req.params['id'];
-  res.sendFile(path.join(UPLOAD_DIR, id));
-});
-
-app.post('/upload', (req, res) => {
-  const image = req.files?.image;
-  if (!image) return res.status(400).send('No file uploaded.');
-  const fileName = saveUpload(image);
-  res.status(200).send(fileName);
-});
-
-app.get('/api/books', (req, res) => {
-  const books = readBooks();
-  res.json(books);
-});
-
-app.get('/api/books/:id', (req, res) => {
-  const id = toNumber(req.params.id, -1);
-  const books = readBooks();
-  const book = books.find((item) => item.id === id);
-  if (!book) {
-    return res.status(404).json({ message: 'Book not found.' });
-  }
-  res.json(book);
-});
-
-app.post('/api/books', (req, res) => {
-  const books = readBooks();
-  const nextId = books.length ? Math.max(...books.map((b) => b.id)) + 1 : 1;
-
-  const imageFile = req.files?.image || req.files?.imageFile;
-  const coverImage = imageFile ? saveUpload(imageFile) : req.body.coverImage;
-
-  const payload = normalizeBookPayload({
-    ...req.body,
-    coverImage,
-  });
-
-  const newBook = {
-    id: nextId,
-    ...payload,
-  };
-  books.push(newBook);
-  writeBooks(books);
-  res.status(201).json(newBook);
-});
-
-app.put('/api/books/:id', (req, res) => {
-  const id = toNumber(req.params.id, -1);
-  const books = readBooks();
-  const index = books.findIndex((item) => item.id === id);
-  if (index === -1) {
-    return res.status(404).json({ message: 'Book not found.' });
-  }
-
-  const imageFile = req.files?.image || req.files?.imageFile;
-  const coverImage = imageFile ? saveUpload(imageFile) : req.body.coverImage;
-
-  const updated = normalizeBookPayload(
+// ============ /books50 ============
+let database50 = [
     {
-      ...req.body,
-      coverImage,
+        "_id": "b1",
+        "Tensach": "Giáo trình Tin học cơ bản",
+        "Giaban": 26000,
+        "Mota": "Nội dung của cuốn Tin Học Cơ Bản Windows XP gồm có 7 chương: Chương 1: Một số vấn đề cơ bản. Chương 2: Sử dụng nhanh thanh công cụ và thanh thực đơn trong My Computer và Windows Explorer. Chương 3: Các thao tác trong windows XP. Chương 4: Các thiết lập trong Windows XP. Chương 5: Bảo trì máy tính. Chương 6: Các phím tắt Chương 7: Hỏi và đáp các thắc mắc. Xin trân trọng giới thiệu cuốn sách cùng bạn",
+        "Anhbia": "/images/tinhoccoban.png",
+        "Ngaycapnhat": "25/10/2014 12:00:00 SA",
+        "Soluongton": 120,
+        "MaCD": 7,
+        "MaNXB": 1
     },
-    books[index]
-  );
+    {
+        "_id": "b2",
+        "Tensach": "Giáo trình Cơ Sở Dữ Liệu Với Visual Basic",
+        "Giaban": 12000,
+        "Mota": "Cuốn sách này gồm 3 phần sau: Phần 1: Xử lý văn bản trong Microsoft, giới thiệu các nội dung sau: Chương 1: Căn bản về cơ sở dữ liệu. Chương 2: Các bộ kết nối và tương tác dữ liệu. Chương 3: Bộ chứa dữ liệu DataSet. Chương 4: Bộ điều hợp dữ liệu DataAdapter. Chương 5: Sử dụng các điều khiển ràng buộc dữ liệu. Chương 6: Tạo báo cáo với Crystal Report. Chương 7: ADO.NET và XML. Xin trân trọng giới thiệu cùng các bạn.",
+        "Anhbia": "/images/laptrinhcsdl.png",
+        "Ngaycapnhat": "23/10/2013 12:00:00 SA",
+        "Soluongton": 25,
+        "MaCD": 3,
+        "MaNXB": 2
+    },
+    {
+        "_id": "b3",
+        "Tensach": "Visual Basic 2005 Tập 3, Quyển 2: Lập Trình Web",
+        "Giaban": 20000,
+        "Mota": "\"Visual Basic 2005 Tập 3, Quyển 2: Lập Trình Web Với Cơ Sở Dữ Liệu\" sẽ cung cấp kỹ thuật và hướng dẫn bạn: Tự học xây dựng ứng dụng Web quản lý CSDL toàn diện với ADO.NET 2.0 và ASP.NET.",
+        "Anhbia": "/images/laptrinhweb.png",
+        "Ngaycapnhat": "15/09/2014 12:00:00 SA",
+        "Soluongton": 240,
+        "MaCD": 8,
+        "MaNXB": 4
+    }
+]
 
-  books[index] = {
-    ...books[index],
-    ...updated,
-  };
-  writeBooks(books);
-  res.json(books[index]);
-});
+app.get("/books50", (req, res) => {
+    res.send(database50)
+})
 
-app.delete('/api/books/:id', (req, res) => {
-  const id = toNumber(req.params.id, -1);
-  const books = readBooks();
-  const index = books.findIndex((item) => item.id === id);
-  if (index === -1) {
-    return res.status(404).json({ message: 'Book not found.' });
-  }
-  const removed = books.splice(index, 1)[0];
-  writeBooks(books);
-  res.json({ message: 'Deleted', book: removed });
-});
+app.get("/books50/:id", (req, res) => {
+    const id = req.params["id"]
+    const p = database50.find(x => x._id == id)
+    if (!p) return res.status(404).json({ message: "Không tìm thấy sách" })
+    res.send(p)
+})
 
+app.post("/books50", (req, res) => {
+    
+    const maxId = database50.reduce((max, b) => {
+        const num = parseInt(b._id.replace("b", "")) || 0
+        return num > max ? num : max
+    }, 0)
+    const newBook = {
+        _id: "b" + (maxId + 1),
+        ...req.body,
+  
+        Ngaycapnhat: req.body.Ngaycapnhat || new Date().toLocaleDateString("vi-VN")
+    }
+    database50.push(newBook)
+    res.status(201).send(newBook)  
+})
+
+app.put("/books50/:id", (req, res) => {
+    const id = req.params["id"]
+    const book = database50.find(x => x._id == id)
+    if (!book) return res.status(404).json({ message: "Không tìm thấy sách" })
+    Object.assign(book, req.body, { _id: id }) // giữ nguyên _id
+    res.send(book)
+})
+
+app.delete("/books50/:id", (req, res) => {
+    const id = req.params["id"]
+    const exists = database50.find(x => x._id == id)
+    if (!exists) return res.status(404).json({ message: "Không tìm thấy sách" })
+    database50 = database50.filter(x => x._id !== id)
+    res.send({ message: "Xóa thành công", _id: id })
+})
+
+// ✅ listen ở cuối
 app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`);
-});
+    console.log(`✅ Server đang chạy tại http://localhost:${port}`)
+})
